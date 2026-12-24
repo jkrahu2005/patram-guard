@@ -24,7 +24,7 @@ cv = [
 ]
 transformers = [
     "torch>=2.3",
-    "transformers>=4.49",
+    "transformers>=4.49,<5",
     "accelerate>=0.34",
 ]
 vllm = [
