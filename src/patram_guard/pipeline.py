@@ -22,7 +22,12 @@ from patram_guard.prompts import (
     parse_invoice_response,
     parse_numeric_value,
 )
-from patram_guard.rules import compute_agreement, run_deterministic_checks, scan_prompt_injection
+from patram_guard.rules import (
+    check_ocr_total_anchor,
+    compute_agreement,
+    run_deterministic_checks,
+    scan_prompt_injection,
+)
 from patram_guard.schemas import AuditRecord, CheckResult
 
 VALID_MODES = ("raw", "native_abstain", "rules_agreement", "full")
@@ -113,6 +118,7 @@ class PatramGuardPipeline:
             )
             raw_ocr3_text = ocr3_res.text
             checks.append(scan_prompt_injection(raw_ocr3_text))
+            checks.append(check_ocr_total_anchor(extracted.total_amount, raw_ocr3_text))
 
             # Layer 2: Targeted Crop & Re-Read when uncertain, degraded, or rule-failing
             has_non_inj_fail = any(
@@ -193,6 +199,11 @@ class PatramGuardPipeline:
                         )
                         if agrees and agreement_score < 1.0:
                             crop_improved = True
+
+                # Re-run OCR total anchor if crop recovery updated total_amount
+                if any(c.name == "crop_reread_recovery" for c in checks):
+                    checks = [c for c in checks if c.name != "ocr_total_anchor"]
+                    checks.append(check_ocr_total_anchor(extracted.total_amount, raw_ocr3_text))
 
         # Layer 4: Calibrated risk score & tri-state decision
         signals = score_signals(

@@ -141,6 +141,7 @@ def build_ui():
         checks_out = gr.Dataframe(
             headers=["Check", "Status", "Severity", "Message"],
             label="Deterministic & Cross-View Checks",
+            column_widths=["22%", "9%", "10%", "59%"],
             wrap=True,
         )
         with gr.Accordion("OCR 3.0 Quarantined Transcription", open=False):

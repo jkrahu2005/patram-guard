@@ -10,6 +10,7 @@ from patram_guard.pipeline import PatramGuardPipeline
 from patram_guard.preprocess import analyze_and_prepare
 from patram_guard.prompts import parse_invoice_response
 from patram_guard.rules import (
+    check_ocr_total_anchor,
     compute_agreement,
     compute_gstin_check_char,
     run_deterministic_checks,
@@ -150,7 +151,7 @@ def test_crop_reread_recovers_arithmetic_error() -> None:
 
         def generate(self, image, prompt, **kwargs):
             if "OCR 3.0 verbatim mode" in prompt:
-                return GenerationResult(text="Invoice text clean, no injections.")
+                return GenerationResult(text="Invoice INV-9\nSubtotal: 1000.00\nGST: 180.00\nTotal: 1180.00")
             if "TOTALS REGION" in prompt:
                 return GenerationResult(text=json.dumps({"subtotal": 1000, "tax_amount": 180, "total_amount": 1180}))
             if "HEADER REGION" in prompt:
@@ -194,3 +195,39 @@ def test_crop_reread_recovers_arithmetic_error() -> None:
     assert rec.signals.crop_improved_agreement is True
     assert any(c.name == "crop_reread_recovery" and c.passed for c in rec.checks)
     assert rec.decision == Decision.ACCEPT
+
+
+def test_extra_deterministic_checks() -> None:
+    inv = InvoiceData(
+        vendor_name="Test Corp",
+        gstin=_valid_gstin(),
+        invoice_number="INV-002",
+        invoice_date="2026-06-15",
+        subtotal=1000.0,
+        tax_amount=180.0,
+        discount_amount=0.0,
+        total_amount=1180.0,
+        line_items=[LineItem(description="Widget", quantity=2, unit_price=500.0, amount=1000.0)],
+    )
+    ok_checks = {c.name: c for c in run_deterministic_checks(inv)}
+    assert ok_checks["line_item_multiplication"].passed is True
+    assert ok_checks["gst_slab_sanity"].passed is True
+
+    # Bad row multiplication (2 * 500 != 900) and unusual tax rate (43%)
+    bad_inv = inv.model_copy(
+        update={
+            "tax_amount": 430.0,
+            "total_amount": 1430.0,
+            "line_items": [LineItem(description="Widget", quantity=2, unit_price=500.0, amount=900.0)],
+        }
+    )
+    bad_checks = {c.name: c for c in run_deterministic_checks(bad_inv)}
+    assert bad_checks["line_item_multiplication"].passed is False
+    assert bad_checks["gst_slab_sanity"].passed is False
+
+    # OCR 3.0 total anchor check (hallucinated / injected total must fail)
+    ocr_text = "Subtotal: INR 1,000.00\nGST (18%): INR 180.00\nGRAND TOTAL: INR 1,180.00"
+    assert check_ocr_total_anchor(1180.0, ocr_text).passed is True
+    anchor_fail = check_ocr_total_anchor(1.0, ocr_text)
+    assert anchor_fail.passed is False
+    assert anchor_fail.severity == "critical"

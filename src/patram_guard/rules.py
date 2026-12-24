@@ -186,6 +186,64 @@ def run_deterministic_checks(
             )
         )
 
+    # 4b. Per-line-item multiplication check: quantity * unit_price == amount
+    bad_rows: list[dict[str, Any]] = []
+    checked_rows = 0
+    for idx, item in enumerate(data.line_items, start=1):
+        if item.quantity is not None and item.unit_price is not None and item.amount is not None:
+            checked_rows += 1
+            expected = round(item.quantity * item.unit_price, 2)
+            diff = round(item.amount - expected, 2)
+            if abs(diff) > max(math_tolerance, 0.005 * max(abs(expected), 1.0)):
+                bad_rows.append(
+                    {
+                        "row": idx,
+                        "description": item.description,
+                        "qty": item.quantity,
+                        "unit_price": item.unit_price,
+                        "expected": expected,
+                        "extracted": item.amount,
+                    }
+                )
+    if checked_rows > 0:
+        checks.append(
+            CheckResult(
+                name="line_item_multiplication",
+                passed=len(bad_rows) == 0,
+                severity="warn" if bad_rows else "info",
+                message=(
+                    f"All {checked_rows} line items passed qty * unit_price = amount"
+                    if not bad_rows
+                    else f"{len(bad_rows)}/{checked_rows} line items failed qty * unit_price = amount (row {bad_rows[0]['row']})"
+                ),
+                details={"checked_rows": checked_rows, "bad_rows": bad_rows},
+            )
+        )
+
+    # 4c. Indian GST slab sanity check (0%, 5%, 12%, 18%, 28% with +/-1.5% tolerance for mixed items/rounding)
+    if data.subtotal is not None and data.subtotal > 0 and data.tax_amount is not None and data.tax_amount >= 0:
+        rate_pct = (data.tax_amount / data.subtotal) * 100.0
+        standard_slabs = (0.0, 5.0, 12.0, 18.0, 28.0)
+        # Accept standard single slab OR plausible blended rate inside [0, 29.5]%
+        nearest_slab = min(standard_slabs, key=lambda s: abs(rate_pct - s))
+        near_standard = abs(rate_pct - nearest_slab) <= 1.5
+        impossible_rate = rate_pct > 29.5 or rate_pct < -0.1
+        # Warn if outside standard slabs and either impossible (>29.5%) or far from any slab
+        ok = near_standard and not impossible_rate
+        checks.append(
+            CheckResult(
+                name="gst_slab_sanity",
+                passed=ok,
+                severity="warn" if not ok else "info",
+                message=(
+                    f"Effective tax rate {rate_pct:.2f}% aligns with standard Indian GST slab ({nearest_slab:.0f}%)"
+                    if ok
+                    else f"Unusual effective tax rate {rate_pct:.2f}% (nearest Indian GST slab: {nearest_slab:.0f}%)"
+                ),
+                details={"effective_rate_pct": round(rate_pct, 2), "nearest_slab_pct": nearest_slab},
+            )
+        )
+
     # 5. GSTIN format + mod-36 checksum (only if GSTIN present)
     if data.gstin:
         gstin_ok = validate_gstin_checksum(data.gstin)
@@ -231,6 +289,41 @@ def run_deterministic_checks(
             )
 
     return checks
+
+
+def check_ocr_total_anchor(total_amount: float | None, ocr_text: str) -> CheckResult:
+    """Confirm extracted total_amount actually appears numerically inside raw OCR 3.0 text.
+
+    Guards against hallucinated totals and prompt-injection overrides that invent numbers.
+    """
+    if total_amount is None or not ocr_text:
+        return CheckResult(
+            name="ocr_total_anchor",
+            passed=True,
+            severity="info",
+            message="Skipped OCR total anchor check (missing total or empty OCR text)",
+        )
+
+    # Extract all numeric tokens from OCR text (supports commas and decimals)
+    found_nums: list[float] = []
+    for raw_tok in re.findall(r"\d[\d,]*(?:\.\d+)?", ocr_text):
+        val = parse_numeric_value(raw_tok)
+        if val is not None:
+            found_nums.append(val)
+
+    tol = max(0.10, 0.002 * max(abs(total_amount), 1.0))
+    matched = any(abs(num - total_amount) <= tol for num in found_nums)
+    return CheckResult(
+        name="ocr_total_anchor",
+        passed=matched,
+        severity="critical" if not matched else "info",
+        message=(
+            f"Extracted total {total_amount:.2f} is anchored in raw OCR 3.0 text"
+            if matched
+            else f"Extracted total {total_amount:.2f} NOT found anywhere in raw OCR 3.0 transcription"
+        ),
+        details={"extracted_total": total_amount, "ocr_numbers_seen": len(found_nums)},
+    )
 
 
 def compute_agreement(
