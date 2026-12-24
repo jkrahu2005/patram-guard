@@ -15,6 +15,14 @@ SROIE_SAMPLES="${SROIE_SAMPLES:-100}"
 MAX_MODEL_LEN="${MAX_MODEL_LEN:-16384}"
 OUT_BASE="${OUT_BASE:-eval_outputs_real}"
 
+echo "==> Checking Hugging Face token for gated model ${MODEL}"
+if [ -z "${HF_TOKEN:-}" ]; then
+  read -rsp "Enter your Hugging Face Read token (HF_TOKEN): " HF_TOKEN
+  echo
+  export HF_TOKEN
+fi
+export HUGGING_FACE_HUB_TOKEN="${HF_TOKEN}"
+
 echo "==> Installing PatramGuard + vLLM dependencies"
 python3 -m pip install --upgrade pip
 python3 -m pip install -e ".[datasets,dev]" vllm
