@@ -145,7 +145,7 @@ class TransformersPatramClient(BasePatramClient):
         self.model_name = f"{model_name} (4bit-nf4)" if load_in_4bit else model_name
 
         model_kwargs: dict[str, Any] = {
-            "device_map": "auto",
+            "device_map": {"": 0} if load_in_4bit else "auto",
             "torch_dtype": torch.float16 if load_in_4bit else torch.bfloat16,
         }
         if load_in_4bit:
@@ -156,6 +156,17 @@ class TransformersPatramClient(BasePatramClient):
                 bnb_4bit_quant_type="nf4",
                 bnb_4bit_use_double_quant=True,
                 bnb_4bit_compute_dtype=torch.float16,
+                # Keep vision tower, projector, and lm_head in float16 so LayerNorm never sees Byte/uint8.
+                # Leave embed_tokens quantized so the model fits comfortably inside a free 15 GB T4 GPU.
+                llm_int8_skip_modules=[
+                    "lm_head",
+                    "vision_tower",
+                    "vision_model",
+                    "visual",
+                    "multi_modal_projector",
+                    "projector",
+                    "mm_projector",
+                ],
             )
 
         self._pipe = pipeline(
@@ -164,6 +175,27 @@ class TransformersPatramClient(BasePatramClient):
             trust_remote_code=True,
             model_kwargs=model_kwargs,
         )
+
+        # Defensive cast for Patram 1.5's custom vision_tower if patches arrive as uint8 on T4
+        if load_in_4bit:
+            def _cast_uint8_pre_hook(mod: Any, args: tuple[Any, ...]) -> tuple[Any, ...]:
+                if args and torch.is_tensor(args[0]) and args[0].dtype == torch.uint8:
+                    target_dtype = getattr(getattr(mod, "weight", None), "dtype", torch.float16)
+                    if target_dtype == torch.uint8:
+                        target_dtype = torch.float16
+                    return (args[0].to(dtype=target_dtype),) + args[1:]
+                return args
+
+            for _, submod in self._pipe.model.named_modules():
+                if isinstance(submod, torch.nn.LayerNorm):
+                    submod.register_forward_pre_hook(_cast_uint8_pre_hook)
+                if submod.__class__.__name__.lower().startswith("patram") and hasattr(submod, "vision_tower"):
+                    vt = getattr(submod, "vision_tower")
+                    if vt is not None:
+                        try:
+                            vt.to(dtype=torch.float16)
+                        except (ValueError, RuntimeError):
+                            pass
 
     def generate(
         self,
