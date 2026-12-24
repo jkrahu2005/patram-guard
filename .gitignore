@@ -1,0 +1,15 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.env
+.pytest_cache/
+.DS_Store
+
+# Generated artifacts (keep sample configs; ignore heavy caches)
+data/public_cache/
+eval_outputs/
+*.zip
+*.tar.gz
+*.png.tmp

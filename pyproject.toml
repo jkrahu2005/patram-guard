@@ -1,0 +1,54 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "patram-guard"
+version = "0.1.0"
+description = "Zero-Trust Document Verification Gate for BharatGen Patram 1.5 (Track 3: Zero silent errors)"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "Apache-2.0" }
+dependencies = [
+    "numpy>=1.24,<3",
+    "pillow>=10.0",
+    "pydantic>=2.6",
+    "python-dotenv>=1.0",
+    "requests>=2.31",
+    "matplotlib>=3.8",
+]
+
+[project.optional-dependencies]
+cv = [
+    "opencv-python-headless>=4.9",
+]
+transformers = [
+    "torch>=2.3",
+    "transformers>=4.49",
+    "accelerate>=0.34",
+]
+vllm = [
+    "vllm>=0.7",
+]
+datasets = [
+    "datasets>=2.20",
+]
+demo = [
+    "gradio>=5.0",
+]
+dev = [
+    "pytest>=8.0",
+]
+all = [
+    "opencv-python-headless>=4.9",
+    "datasets>=2.20",
+    "gradio>=5.0",
+    "pytest>=8.0",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
