@@ -56,7 +56,8 @@ Fastest reliable option: deploy `app/demo.py` to **Hugging Face Spaces** (Gradio
 - *(Avoid leaving it in `mock` mode for judges — if GPU uptime ends after judging, include recorded video evidence + reproducible local instructions!)*
 
 ### 8. Repository URL
-Push `/Users/rahulkumar/Desktop/FDE/patram-guard` to a **public GitHub repo** and paste the URL (verify it opens in an Incognito browser).
+**Live public repo:** `https://github.com/jkrahu2005/patram-guard`
+*(Verify it opens in an Incognito browser before submitting.)*
 
 ### 9. Source Code (zip, max 50MB)
 Run from parent folder (excludes `.venv`, `.git`, caches):

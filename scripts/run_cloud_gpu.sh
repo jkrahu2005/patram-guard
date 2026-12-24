@@ -74,6 +74,10 @@ python3 -m eval.run_eval --suite cord --backend vllm --max-samples "${CORD_SAMPL
 echo "==> [3/3] Running public SROIE 2019 test suite (${SROIE_SAMPLES} docs)"
 python3 -m eval.run_eval --suite sroie --backend vllm --max-samples "${SROIE_SAMPLES}" --out-dir "${OUT_BASE}/sroie"
 
+echo "==> Generating 2-page submission PDF from real Patram 1.5 results"
+python3 -m pip install -q reportlab
+python3 scripts/build_writeup_pdf.py --results-dir "${OUT_BASE}" --out "${OUT_BASE}/PatramGuard_Presentation.pdf"
+
 echo "==> Archiving all real evaluation artifacts to ${OUT_BASE}.zip"
 python3 -c "import shutil; shutil.make_archive('${OUT_BASE}', 'zip', '${OUT_BASE}')"
 
