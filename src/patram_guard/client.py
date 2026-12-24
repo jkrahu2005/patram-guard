@@ -124,19 +124,45 @@ class VLLMPatramClient(BasePatramClient):
 
 
 class TransformersPatramClient(BasePatramClient):
-    """Local/Colab Hugging Face Transformers client for bharatgenai/Patram1.5-7B."""
+    """Local/Colab Hugging Face Transformers client for bharatgenai/Patram1.5-7B.
+
+    Supports optional 4-bit NF4 quantization (PATRAM_LOAD_IN_4BIT=true) so the
+    model fits inside a free 15 GB Colab T4 GPU (~7 GB VRAM).
+    """
 
     backend_name = "transformers"
 
-    def __init__(self, model_name: str = "bharatgenai/Patram1.5-7B") -> None:
-        self.model_name = model_name
+    def __init__(
+        self,
+        model_name: str = "bharatgenai/Patram1.5-7B",
+        *,
+        load_in_4bit: bool = False,
+    ) -> None:
+        import torch
         from transformers import pipeline  # lazy import so non-GPU envs work
+
+        self.load_in_4bit = load_in_4bit
+        self.model_name = f"{model_name} (4bit-nf4)" if load_in_4bit else model_name
+
+        model_kwargs: dict[str, Any] = {
+            "device_map": "auto",
+            "torch_dtype": torch.float16 if load_in_4bit else torch.bfloat16,
+        }
+        if load_in_4bit:
+            from transformers import BitsAndBytesConfig
+
+            model_kwargs["quantization_config"] = BitsAndBytesConfig(
+                load_in_4bit=True,
+                bnb_4bit_quant_type="nf4",
+                bnb_4bit_use_double_quant=True,
+                bnb_4bit_compute_dtype=torch.float16,
+            )
 
         self._pipe = pipeline(
             "image-text-to-text",
             model=model_name,
             trust_remote_code=True,
-            device_map="auto",
+            model_kwargs=model_kwargs,
         )
 
     def generate(
@@ -149,11 +175,16 @@ class TransformersPatramClient(BasePatramClient):
         request_logprobs: bool = False,
         context_hint: dict[str, Any] | None = None,
     ) -> GenerationResult:
+        # Downscale oversized pages slightly in 4-bit T4 mode to keep VRAM/latency safe
+        img = image.convert("RGB")
+        if self.load_in_4bit and max(img.size) > 1280:
+            img.thumbnail((1280, 1280), Image.Resampling.LANCZOS)
+
         messages = [
             {
                 "role": "user",
                 "content": [
-                    {"type": "image", "image": image.convert("RGB")},
+                    {"type": "image", "image": img},
                     {"type": "text", "text": prompt},
                 ],
             }
@@ -289,7 +320,8 @@ def create_client(backend: str | None = None) -> BasePatramClient:
             timeout_seconds=int(os.getenv("VLLM_TIMEOUT_SECONDS", "120")),
         )
     if selected == "transformers":
-        return TransformersPatramClient(model_name=model_name)
+        load_4bit = os.getenv("PATRAM_LOAD_IN_4BIT", "false").lower() in {"1", "true", "yes"}
+        return TransformersPatramClient(model_name=model_name, load_in_4bit=load_4bit)
     if selected == "mock":
         return MockPatramClient()
     raise ValueError(f"Unsupported PATRAM_BACKEND='{selected}'. Choose vllm, transformers, or mock.")
