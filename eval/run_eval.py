@@ -332,7 +332,8 @@ def main() -> None:
 
     for mode in args.modes:
         recs: list[AuditRecord] = []
-        for item in items:
+        print(f"==> [{args.suite}] Starting mode='{mode}' ({len(items)} docs)...", flush=True)
+        for idx, item in enumerate(items, start=1):
             img = item.get("image")
             if img is None:
                 img = Image.open(item["full_image_path"]).convert("RGB")
@@ -345,6 +346,12 @@ def main() -> None:
                 context_hint=hint,
             )
             recs.append(rec)
+            print(
+                f"    [{mode}] {idx}/{len(items)} {item['doc_id']:<18} -> {rec.decision.value:<15} "
+                f"total={rec.extracted.total_amount} gold={item['ground_truth'].get('total_amount')} "
+                f"risk={rec.signals.total_risk_score:.2f} ({rec.latency_ms/1000:.1f}s)",
+                flush=True,
+            )
 
         # Leak-free calibration: pick threshold on val split, apply to held-out test reporting
         if mode == "full" and args.threshold is None:

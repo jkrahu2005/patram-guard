@@ -221,7 +221,9 @@ class TransformersPatramClient(BasePatramClient):
                 ],
             }
         ]
-        gen_kwargs: dict[str, Any] = {"max_new_tokens": max_tokens}
+        token_cap_env = os.getenv("PATRAM_MAX_TOKENS_CAP")
+        effective_max_tokens = min(max_tokens, int(token_cap_env)) if token_cap_env else max_tokens
+        gen_kwargs: dict[str, Any] = {"max_new_tokens": effective_max_tokens}
         if temperature > 0:
             gen_kwargs["do_sample"] = True
             gen_kwargs["temperature"] = temperature
