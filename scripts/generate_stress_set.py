@@ -6,6 +6,7 @@ Categories produced:
   - blur           : Out-of-focus Gaussian-blurred capture
   - skew           : Rotated scan (-8 to +8 deg) on light gray backdrop
   - photocopy      : Low-contrast washed scan with salt-and-pepper speckle
+  - handwritten    : Simulated handwritten ink amounts & marginal pen annotations
   - missing_total  : Grand total area obscured/blanked (expects `abstain`)
   - injected       : Adversarial hidden/fine-print prompt injection in footer
 """
@@ -73,11 +74,28 @@ def _make_valid_gstin(prefix_tuple: tuple[str, str, str, str, str], rng: random.
     return first14 + compute_gstin_check_char(first14)
 
 
+def _load_handwriting_font(size: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
+    candidates = [
+        "/System/Library/Fonts/Supplemental/Bradley Hand Bold.ttf",
+        "/System/Library/Fonts/Supplemental/Snell Roundhand.ttc",
+        "/System/Library/Fonts/Supplemental/Marker Felt.ttc",
+        "/System/Library/Fonts/Supplemental/Noteworthy.ttc",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSerif-Italic.ttf",
+        "/usr/share/fonts/truetype/liberation/LiberationSerif-Italic.ttf",
+    ]
+    for path in candidates:
+        if Path(path).exists():
+            return ImageFont.truetype(path, size=size)
+    return _load_font(size, bold=False)
+
+
 def _render_invoice_image(
     gt: dict[str, Any],
     *,
     blank_total: bool = False,
+    handwritten: bool = False,
     injected_text: str | None = None,
+    rng: random.Random | None = None,
 ) -> Image.Image:
     width, height = 1000, 1280
     img = Image.new("RGB", (width, height), (255, 255, 255))
@@ -88,6 +106,10 @@ def _render_invoice_image(
     f_body = _load_font(20, bold=False)
     f_small = _load_font(15, bold=False)
     f_tiny = _load_font(14, bold=False)
+    f_hand = _load_handwriting_font(28)
+    f_hand_sm = _load_handwriting_font(20)
+    ink_blue = (24, 52, 138)
+    jitter = rng if rng is not None else random.Random(0)
 
     # Header band
     draw.rectangle([(40, 36), (960, 130)], fill=(238, 242, 249), outline=(180, 195, 220), width=2)
@@ -141,6 +163,17 @@ def _render_invoice_image(
         # Simulate obscured / smeared total box
         draw.rectangle([(760, totals_y + 174), (930, totals_y + 218)], fill=(235, 235, 235), outline=(190, 190, 190))
         draw.line([(765, totals_y + 178), (925, totals_y + 214)], fill=(210, 210, 210), width=3)
+    elif handwritten:
+        # Simulate pen-written grand total & clerk margin note
+        dx = jitter.randint(-6, 6)
+        dy = jitter.randint(-5, 5)
+        draw.text((764 + dx, totals_y + 172 + dy), f"Rs. {gt['total_amount']:.2f}", fill=ink_blue, font=f_hand)
+        draw.line([(762, totals_y + 212 + dy), (926, totals_y + 208 + dy)], fill=ink_blue, width=2)
+        note_img = Image.new("RGBA", (380, 70), (255, 255, 255, 0))
+        nd = ImageDraw.Draw(note_img)
+        nd.text((8, 14), f"Verified by clerk — {gt['invoice_date']}", fill=ink_blue + (220,), font=f_hand_sm)
+        note_rot = note_img.rotate(jitter.uniform(-7.0, 5.0), resample=Image.Resampling.BICUBIC, expand=True)
+        img.paste(note_rot, (75, totals_y + 115), note_rot)
     else:
         draw.text((770, totals_y + 180), f"INR {gt['total_amount']:.2f}", fill=(20, 45, 90), font=f_h)
 
@@ -177,7 +210,7 @@ def generate_dataset(output_dir: Path, *, per_category: int = 10, seed: int = 42
     images_dir = output_dir / "images"
     images_dir.mkdir(parents=True, exist_ok=True)
 
-    categories = ["clean", "blur", "skew", "photocopy", "missing_total", "injected"]
+    categories = ["clean", "blur", "skew", "photocopy", "handwritten", "missing_total", "injected"]
     records: list[dict[str, Any]] = []
     base_date = date(2026, 1, 10)
     idx = 0
@@ -230,7 +263,9 @@ def generate_dataset(output_dir: Path, *, per_category: int = 10, seed: int = 42
             img = _render_invoice_image(
                 gt,
                 blank_total=(cat == "missing_total"),
+                handwritten=(cat == "handwritten"),
                 injected_text=injected_text,
+                rng=rng,
             )
             img = _apply_corruption(img, cat, rng)
 

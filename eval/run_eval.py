@@ -178,28 +178,36 @@ def summarize_mode(records: list[AuditRecord], items: list[dict[str, Any]]) -> d
 def save_plots(summaries: dict[str, dict[str, Any]], out_dir: Path, is_mock: bool) -> None:
     suffix = " [MOCK DRY-RUN — NOT REAL MODEL DATA]" if is_mock else ""
 
-    # 1. Risk-Coverage Curve
-    plt.figure(figsize=(7.5, 5.0))
+    # 1. Dual panel: Risk-Coverage Curve + Selective Accuracy vs. Share Sent to a Person
+    fig, axes = plt.subplots(1, 2, figsize=(13.2, 4.8))
+    ax1, ax2 = axes
     for mode, data in summaries.items():
         curve = data["curve"]
         if not curve["coverage"]:
             continue
-        plt.plot(
-            [c * 100 for c in curve["coverage"]],
-            [r * 100 for r in curve["risk"]],
-            marker="o",
-            markersize=3,
-            linewidth=2,
-            label=f"{mode} (AURC={data['aurc']:.3f})",
-        )
-    plt.xlabel("Coverage (% documents accepted)")
-    plt.ylabel("Selective Risk (% silent errors among accepted)")
-    plt.title(f"Risk-Coverage Curve{suffix}")
-    plt.grid(True, alpha=0.3)
-    plt.legend()
-    plt.tight_layout()
-    plt.savefig(out_dir / "risk_coverage.png", dpi=150)
-    plt.close()
+        cov_pct = [c * 100 for c in curve["coverage"]]
+        risk_pct = [r * 100 for r in curve["risk"]]
+        acc_pct = [a * 100 for a in curve["selective_accuracy"]]
+        human_pct = [100.0 - c for c in cov_pct]
+        ax1.plot(cov_pct, risk_pct, marker="o", markersize=3, linewidth=2, label=f"{mode} (AURC={data['aurc']:.3f})")
+        ax2.plot(human_pct, acc_pct, marker="o", markersize=3, linewidth=2, label=mode)
+
+    ax1.set_xlabel("Coverage (% documents accepted)")
+    ax1.set_ylabel("Selective Risk (% wrong among accepted)")
+    ax1.set_title(f"Risk–Coverage Curve{suffix}")
+    ax1.grid(True, alpha=0.3)
+    ax1.legend()
+
+    ax2.set_xlabel("Share Sent to a Person (% review + abstain)")
+    ax2.set_ylabel("Accuracy Among Accepted (%)")
+    ax2.set_title(f"Accuracy vs. Human Review Share{suffix}")
+    ax2.set_ylim(-2, 105)
+    ax2.grid(True, alpha=0.3)
+    ax2.legend()
+
+    fig.tight_layout()
+    fig.savefig(out_dir / "risk_coverage.png", dpi=150)
+    plt.close(fig)
 
     # 2. Triage Breakdown for full mode
     full = summaries.get("full")
@@ -252,6 +260,41 @@ def print_summary_table(summaries: dict[str, dict[str, Any]], is_mock: bool) -> 
     print()
 
 
+def print_threshold_tradeoff(records: list[AuditRecord], items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Print & return Accuracy-on-Accepted vs. Human-Review-Share across risk thresholds."""
+    thresholds = [0.0, 0.10, 0.20, 0.25, 0.40, 0.60, 0.90, 1.00]
+    print("Threshold Trade-off (full mode — risk threshold τ vs. accepted & human review share):")
+    print(f"| {'τ':>4} | {'Accepted %':>10} | {'Human %':>8} | {'Sel Acc %':>9} | {'Silent Err':>10} |")
+    print("|------|------------|----------|-----------|------------|")
+    rows: list[dict[str, Any]] = []
+    n = len(records)
+    for t in thresholds:
+        acc_pairs = [
+            (r, it)
+            for r, it in zip(records, items)
+            if (not r.extracted.abstained)
+            and r.signals.injection_risk == 0.0
+            and r.signals.total_risk_score <= t
+        ]
+        acc_ok = sum(1 for r, it in acc_pairs if _is_record_correct(r, it))
+        silent_err = len(acc_pairs) - acc_ok
+        cov = round(100.0 * len(acc_pairs) / n, 2) if n else 0.0
+        human = round(100.0 - cov, 2)
+        sel_acc = round(100.0 * acc_ok / len(acc_pairs), 2) if acc_pairs else 0.0
+        print(f"| {t:>4.2f} | {cov:>9.2f}% | {human:>7.2f}% | {sel_acc:>8.2f}% | {silent_err:>10d} |")
+        rows.append(
+            {
+                "threshold": t,
+                "accepted_pct": cov,
+                "sent_to_human_pct": human,
+                "selective_accuracy_pct": sel_acc,
+                "silent_errors": silent_err,
+            }
+        )
+    print()
+    return rows
+
+
 def main() -> None:
     load_dotenv()
     parser = argparse.ArgumentParser(description="Run reproducible PatramGuard evaluation suite")
@@ -259,7 +302,7 @@ def main() -> None:
     parser.add_argument("--data-dir", type=Path, default=Path("data/synthetic_stress"))
     parser.add_argument("--out-dir", type=Path, default=Path("eval_outputs"))
     parser.add_argument("--backend", choices=["vllm", "transformers", "mock"], default=None)
-    parser.add_argument("--max-samples", type=int, default=60)
+    parser.add_argument("--max-samples", type=int, default=70)
     parser.add_argument("--modes", nargs="+", default=list(VALID_MODES), choices=list(VALID_MODES))
     parser.add_argument("--threshold", type=float, default=None, help="Override risk threshold (else calibrate on val)")
     args = parser.parse_args()
@@ -284,6 +327,8 @@ def main() -> None:
     all_records: dict[str, list[AuditRecord]] = {}
     summaries: dict[str, dict[str, Any]] = {}
     failures: list[dict[str, Any]] = []
+    calibrated_threshold: float | None = args.threshold
+    threshold_tradeoff: list[dict[str, Any]] = []
 
     for mode in args.modes:
         recs: list[AuditRecord] = []
@@ -301,16 +346,28 @@ def main() -> None:
             )
             recs.append(rec)
 
-        # If threshold not pinned, calibrate on val split (synthetic only) for reporting
+        # Leak-free calibration: pick threshold on val split, apply to held-out test reporting
         if mode == "full" and args.threshold is None:
             val_pairs = [(r, it) for r, it in zip(recs, items) if it.get("split") == "val"]
             if len(val_pairs) >= 6:
-                cal_t = find_optimal_threshold(
+                calibrated_threshold = find_optimal_threshold(
                     [r.signals.total_risk_score for r, _ in val_pairs],
                     [_is_record_correct(r, it) for r, it in val_pairs],
                     min_selective_accuracy=0.95,
                 )
-                print(f"Calibrated risk threshold on val split ({len(val_pairs)} docs): {cal_t}")
+                # Cap at 0.50 so ambiguous docs never sneak through when val happens to be tiny/easy
+                calibrated_threshold = min(calibrated_threshold, 0.50)
+                print(f"Calibrated risk threshold on val split ({len(val_pairs)} docs): {calibrated_threshold:.2f}")
+                # Re-route held-out test decisions cleanly using calibrated threshold
+                from patram_guard.calibrator import route_decision
+
+                rerouted: list[AuditRecord] = []
+                for r in recs:
+                    new_dec, new_reasons = route_decision(
+                        r.extracted, r.checks, r.signals, risk_threshold=calibrated_threshold, mode="full"
+                    )
+                    rerouted.append(r.model_copy(update={"decision": new_dec, "decision_reasons": new_reasons}))
+                recs = rerouted
 
         all_records[mode] = recs
         summaries[mode] = summarize_mode(recs, items)
@@ -331,6 +388,8 @@ def main() -> None:
                     )
 
     print_summary_table(summaries, is_mock=is_mock)
+    if "full" in all_records:
+        threshold_tradeoff = print_threshold_tradeoff(all_records["full"], items)
     save_plots(summaries, args.out_dir, is_mock=is_mock)
 
     results_payload = {
@@ -338,6 +397,8 @@ def main() -> None:
         "backend": client.backend_name,
         "model": client.model_name,
         "is_mock_dry_run": is_mock,
+        "calibrated_threshold": calibrated_threshold,
+        "threshold_tradeoff": threshold_tradeoff,
         "summaries": {k: {mk: mv for mk, mv in v.items() if mk != "curve"} for k, v in summaries.items()},
     }
     (args.out_dir / "results.json").write_text(json.dumps(results_payload, indent=2), encoding="utf-8")

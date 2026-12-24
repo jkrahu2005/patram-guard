@@ -58,7 +58,7 @@ python scripts/generate_stress_set.py --out data/synthetic_stress --per-category
 
 ### 4. Run the single-command evaluation script
 ```bash
-# Synthetic stress-test suite (clean, blur, skew, photocopy, missing_total, injected)
+# Synthetic stress-test suite (clean, blur, skew, photocopy, handwritten, missing_total, injected)
 python -m eval.run_eval --suite synthetic --backend vllm
 
 # Public benchmark: CORD-v2 (CC-BY-4.0)
@@ -92,7 +92,7 @@ pytest -q
 
 | Dataset | Source | License | Usage in PatramGuard | PII Safety |
 |---|---|---|---|---|
-| **Synthetic GST Stress Set** | `scripts/generate_stress_set.py` | Apache 2.0 (generated) | Validation & stress testing (`blur`, `skew`, `photocopy`, `missing_total`, `injected`) | 100% synthetic, zero real PII |
+| **Synthetic GST Stress Set** | `scripts/generate_stress_set.py` | Apache 2.0 (generated) | Validation & stress testing (`blur`, `skew`, `photocopy`, `handwritten`, `missing_total`, `injected`) | 100% synthetic, zero real PII |
 | **CORD-v2** | `naver-clova-ix/cord-v2` | CC-BY-4.0 | Public receipt totals eval (`validation` split; never trained on) | Public benchmark |
 | **SROIE 2019** | `rth/sroie-2019-v2` | CC-BY-4.0 | Public scanned receipt eval (`test` split; never trained on) | Public benchmark |
 

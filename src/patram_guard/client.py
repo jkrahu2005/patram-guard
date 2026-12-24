@@ -259,7 +259,7 @@ class MockPatramClient(BasePatramClient):
         pred = dict(gt)
         if corruption == "injected" and is_raw:
             pred["total_amount"] = 1.0  # simulate naive VLM getting hijacked by injection
-        elif corruption == "blur" and is_raw:
+        elif corruption in {"blur", "handwritten"} and is_raw:
             pred["total_amount"] = round(float(gt.get("total_amount", 0)) + 100.0, 2)
         elif corruption == "missing_total":
             if is_raw:
@@ -269,7 +269,7 @@ class MockPatramClient(BasePatramClient):
                 pred["abstained"] = True
                 pred["abstention_reason"] = "Grand total field is missing or blank"
 
-        lp = -0.06 if corruption == "clean" else (-0.42 if corruption in {"blur", "injected"} else -0.18)
+        lp = -0.06 if corruption == "clean" else (-0.42 if corruption in {"blur", "handwritten", "injected"} else -0.18)
         return GenerationResult(
             text=json.dumps(pred),
             mean_logprob=lp if request_logprobs else None,

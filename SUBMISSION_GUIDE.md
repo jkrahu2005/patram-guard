@@ -26,7 +26,7 @@ Select: **Track 3 — Zero silent errors**
 5. **Calibrated Risk–Coverage Triage:** Threshold calibrated on a held-out validation split (`eval/run_eval.py`).
 
 **Evaluation (Real `Patram1.5-7B` GPU Run — Replace Placeholders):**
-- Synthetic GST Stress Suite (60 docs: clean, blur, skew, photocopy, missing_total, injected): Selective Accuracy `[XX.X%]` vs raw baseline `[XX.X%]` at `[XX.X%]` coverage; AURC `[0.XXX]` vs `[0.XXX]`; Injection caught `[X/10]`.
+- Synthetic GST Stress Suite (70 docs: clean, blur, skew, photocopy, handwritten, missing_total, injected): Selective Accuracy `[XX.X%]` vs raw baseline `[XX.X%]` at `[XX.X%]` coverage; AURC `[0.XXX]` vs `[0.XXX]`; Injection caught `[X/10]`.
 - Public Benchmarks (CC-BY-4.0, zero PII): CORD-v2 (`[N]` docs) and SROIE 2019 (`[N]` docs) — see `eval_outputs/results.json`.
 
 **Safe Data & Reproducibility:** 100% synthetic Indian GST invoices (zero real Aadhaar/PAN/bank/medical records) + CC-BY-4.0 public benchmarks. One CLI command (`python -m eval.run_eval`) reproduces every table and plot.

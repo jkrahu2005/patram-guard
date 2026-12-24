@@ -145,26 +145,54 @@ class PatramGuardPipeline:
                     f"header.{k}": str(v) for k, v in hdr_obj.items()
                 }
 
-                # Check if cropped totals confirm or conflict with Pass A total
+                # Check if cropped totals confirm, conflict with, or recover Pass A total
                 crop_total = parse_numeric_value(tot_obj.get("total_amount"))
                 if crop_total is not None and extracted.total_amount is not None:
                     diff = abs(crop_total - extracted.total_amount)
                     agrees = diff <= max(0.10, 0.002 * max(abs(crop_total), 1.0))
-                    checks.append(
-                        CheckResult(
-                            name="crop_reread_total",
-                            passed=agrees,
-                            severity="critical" if not agrees else "info",
-                            message=(
-                                f"Cropped totals re-read confirmed {crop_total:.2f}"
-                                if agrees
-                                else f"Crop re-read conflict: Pass A={extracted.total_amount:.2f} vs crop={crop_total:.2f}"
-                            ),
-                            details={"pass_a_total": extracted.total_amount, "crop_total": crop_total},
+                    # Check whether crop_total satisfies exact arithmetic while Pass A did not
+                    math_recovers = False
+                    if (not agrees) and extracted.subtotal is not None:
+                        expected_tot = round(
+                            extracted.subtotal + (extracted.tax_amount or 0.0) - (extracted.discount_amount or 0.0),
+                            2,
                         )
-                    )
-                    if agrees and agreement_score < 1.0:
-                        crop_improved = True
+                        crop_math_ok = abs(crop_total - expected_tot) <= max(0.10, 0.002 * max(abs(expected_tot), 1.0))
+                        pass_a_math_ok = abs(extracted.total_amount - expected_tot) <= max(
+                            0.10, 0.002 * max(abs(expected_tot), 1.0)
+                        )
+                        if crop_math_ok and not pass_a_math_ok:
+                            math_recovers = True
+                            extracted = extracted.model_copy(update={"total_amount": crop_total})
+                            crop_improved = True
+                            checks = [
+                                c for c in checks if c.name not in {"total_arithmetic", "agreement_total_amount"}
+                            ]
+                            checks.append(
+                                CheckResult(
+                                    name="crop_reread_recovery",
+                                    passed=True,
+                                    severity="info",
+                                    message=f"Recovered total_amount={crop_total:.2f} via cropped OCR 3.0 re-read (matched arithmetic)",
+                                    details={"recovered_total": crop_total, "expected_total": expected_tot},
+                                )
+                            )
+                    if not math_recovers:
+                        checks.append(
+                            CheckResult(
+                                name="crop_reread_total",
+                                passed=agrees,
+                                severity="critical" if not agrees else "info",
+                                message=(
+                                    f"Cropped totals re-read confirmed {crop_total:.2f}"
+                                    if agrees
+                                    else f"Crop re-read conflict: Pass A={extracted.total_amount:.2f} vs crop={crop_total:.2f}"
+                                ),
+                                details={"pass_a_total": extracted.total_amount, "crop_total": crop_total},
+                            )
+                        )
+                        if agrees and agreement_score < 1.0:
+                            crop_improved = True
 
         # Layer 4: Calibrated risk score & tri-state decision
         signals = score_signals(

@@ -135,3 +135,62 @@ def test_end_to_end_pipeline_triage() -> None:
         },
     )
     assert inj_rec.decision == Decision.SEND_FOR_REVIEW
+
+
+def test_crop_reread_recovers_arithmetic_error() -> None:
+    """When Pass A misreads total_amount on a degraded page, crop re-read restores exact math."""
+    import json
+    from patram_guard.client import BasePatramClient, GenerationResult
+
+    gt_gstin = _valid_gstin()
+
+    class FlakyPassAClient(BasePatramClient):
+        backend_name = "test"
+        model_name = "flaky"
+
+        def generate(self, image, prompt, **kwargs):
+            if "OCR 3.0 verbatim mode" in prompt:
+                return GenerationResult(text="Invoice text clean, no injections.")
+            if "TOTALS REGION" in prompt:
+                return GenerationResult(text=json.dumps({"subtotal": 1000, "tax_amount": 180, "total_amount": 1180}))
+            if "HEADER REGION" in prompt:
+                return GenerationResult(text=json.dumps({"invoice_number": "INV-9", "invoice_date": "2026-06-01", "gstin": gt_gstin}))
+            if "grand_total_paid" in prompt:
+                return GenerationResult(
+                    text=json.dumps(
+                        {
+                            "grand_total_paid": "1180",
+                            "tax_charged": "180",
+                            "subtotal_before_tax": "1000",
+                            "bill_date": "2026-06-01",
+                            "bill_id": "INV-9",
+                            "seller_gstin": gt_gstin,
+                            "seller_name": "Acme",
+                        }
+                    )
+                )
+            # Pass A misreads total as 1810 instead of 1180
+            return GenerationResult(
+                text=json.dumps(
+                    {
+                        "vendor_name": "Acme",
+                        "gstin": gt_gstin,
+                        "invoice_number": "INV-9",
+                        "invoice_date": "2026-06-01",
+                        "subtotal": 1000,
+                        "tax_amount": 180,
+                        "discount_amount": 0,
+                        "total_amount": 1810,
+                        "line_items": [{"description": "A", "quantity": 1, "unit_price": 1000, "amount": 1000}],
+                        "abstained": False,
+                    }
+                )
+            )
+
+    pipe = PatramGuardPipeline(client=FlakyPassAClient(), risk_threshold=0.25)
+    img = Image.new("RGB", (800, 1000), (255, 255, 255))
+    rec = pipe.run(img, doc_id="recover_1", mode="full")
+    assert rec.extracted.total_amount == 1180.0
+    assert rec.signals.crop_improved_agreement is True
+    assert any(c.name == "crop_reread_recovery" and c.passed for c in rec.checks)
+    assert rec.decision == Decision.ACCEPT

@@ -63,9 +63,10 @@ def analyze_document(
 
     hint = None
     doc_id = "uploaded_doc"
-    if image is None and sample_key and sample_key in SAMPLES:
+    if sample_key and sample_key in SAMPLES:
         row = SAMPLES[sample_key]
-        image = Image.open(SAMPLE_DIR / row["image_path"]).convert("RGB")
+        if image is None:
+            image = Image.open(SAMPLE_DIR / row["image_path"]).convert("RGB")
         doc_id = row["doc_id"]
         if client.backend_name == "mock":
             hint = row
@@ -101,10 +102,19 @@ def analyze_document(
     return summary_md, rec.model_dump(mode="json"), check_rows, rec.raw_ocr3_text
 
 
+def _preview_sample(sample_key: str):
+    if sample_key and sample_key in SAMPLES:
+        row = SAMPLES[sample_key]
+        return Image.open(SAMPLE_DIR / row["image_path"]).convert("RGB")
+    return None
+
+
 def build_ui():
     import gradio as gr
 
     sample_choices = list(SAMPLES.keys())
+    default_sample = sample_choices[0] if sample_choices else None
+    default_img = _preview_sample(default_sample) if default_sample else None
     with gr.Blocks(title="PatramGuard — Zero-Trust Document Verification Gate") as demo:
         gr.Markdown(
             "# PatramGuard — Zero Silent Errors with Patram 1.5\n"
@@ -113,10 +123,10 @@ def build_ui():
         )
         with gr.Row():
             with gr.Column(scale=1):
-                img_in = gr.Image(type="pil", label="Document Page Image")
+                img_in = gr.Image(value=default_img, type="pil", label="Document Page Image")
                 sample_dd = gr.Dropdown(
                     choices=sample_choices,
-                    value=sample_choices[0] if sample_choices else None,
+                    value=default_sample,
                     label="Or pick a synthetic stress-test sample",
                 )
                 mode_dd = gr.Dropdown(
@@ -128,16 +138,17 @@ def build_ui():
                 run_btn = gr.Button("Verify Document", variant="primary")
             with gr.Column(scale=1):
                 summary_out = gr.Markdown(label="Triage Decision")
-                checks_out = gr.Dataframe(
-                    headers=["Check", "Status", "Severity", "Message"],
-                    label="Deterministic & Cross-View Checks",
-                    wrap=True,
-                )
+        checks_out = gr.Dataframe(
+            headers=["Check", "Status", "Severity", "Message"],
+            label="Deterministic & Cross-View Checks",
+            wrap=True,
+        )
         with gr.Accordion("OCR 3.0 Quarantined Transcription", open=False):
             ocr_out = gr.Textbox(lines=10, label="Raw OCR 3.0 Text")
         with gr.Accordion("Full Audit JSON Record", open=False):
             json_out = gr.JSON(label="Audit JSON")
 
+        sample_dd.change(fn=_preview_sample, inputs=[sample_dd], outputs=[img_in])
         run_btn.click(
             fn=analyze_document,
             inputs=[img_in, sample_dd, mode_dd, thresh_sl],
