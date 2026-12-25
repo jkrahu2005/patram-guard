@@ -86,7 +86,7 @@ def build_pdf(results_dir: Path, out_path: Path, *, allow_mock: bool = False) ->
     s_title = ParagraphStyle("PGTitle", parent=styles["Title"], fontSize=18, leading=21, textColor=NAVY, spaceAfter=4, alignment=0)
     s_sub = ParagraphStyle("PGSub", parent=styles["Normal"], fontSize=9.2, leading=12, textColor=SLATE, spaceAfter=8)
     s_h2 = ParagraphStyle("PGH2", parent=styles["Heading2"], fontSize=11, leading=13, textColor=NAVY, spaceBefore=7, spaceAfter=3)
-    s_body = ParagraphStyle("PGBody", parent=styles["Normal"], fontSize=8.4, leading=11, textColor=colors.black, spaceAfter=3)
+    s_body = ParagraphStyle("PGBody", parent=styles["Normal"], fontSize=7.9, leading=10.1, textColor=colors.black, spaceAfter=2)
     s_small = ParagraphStyle("PGSmall", parent=styles["Normal"], fontSize=7.4, leading=9.5, textColor=SLATE)
     s_warn = ParagraphStyle("PGWarn", parent=styles["Normal"], fontSize=8, leading=10, textColor=WARN_RED, spaceAfter=4)
 
@@ -231,11 +231,11 @@ def build_pdf(results_dir: Path, out_path: Path, *, allow_mock: bool = False) ->
     rc_img = plot_root / "risk_coverage.png"
     cb_img = plot_root / "corruption_breakdown.png"
     if rc_img.exists():
-        story.append(RLImage(str(rc_img), width=180 * mm, height=65 * mm))
-        story.append(Spacer(1, 3))
+        story.append(RLImage(str(rc_img), width=178 * mm, height=56 * mm))
+        story.append(Spacer(1, 2))
     if cb_img.exists():
-        story.append(RLImage(str(cb_img), width=165 * mm, height=82 * mm))
-        story.append(Spacer(1, 3))
+        story.append(RLImage(str(cb_img), width=160 * mm, height=70 * mm))
+        story.append(Spacer(1, 2))
 
     story.append(Paragraph("6. Concrete Failure & Escalation Cases (Honest Analysis)", s_h2))
     fail_path = plot_root / "failures.jsonl"
