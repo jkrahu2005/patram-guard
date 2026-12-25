@@ -25,11 +25,10 @@ Select: **Track 3 — Zero silent errors**
 4. **Deterministic Policy & Prompt-Injection Firewall:** Cross-field arithmetic checks (`subtotal + tax − discount == total`, line-item sums), Indian GSTIN mod-36 checksum validation, date sanity, and embedded instruction detection.
 5. **Calibrated Risk–Coverage Triage:** Threshold calibrated on a held-out validation split (`eval/run_eval.py`).
 
-**Evaluation (Real `Patram1.5-7B` GPU Run — Replace Placeholders):**
-- Synthetic GST Stress Suite (70 docs: clean, blur, skew, photocopy, handwritten, missing_total, injected): Selective Accuracy `[XX.X%]` vs raw baseline `[XX.X%]` at `[XX.X%]` coverage; AURC `[0.XXX]` vs `[0.XXX]`; Injection caught `[X/10]`.
-- Public Benchmarks (CC-BY-4.0, zero PII): CORD-v2 (`[N]` docs) and SROIE 2019 (`[N]` docs) — see `eval_outputs/results.json`.
-
-**Safe Data & Reproducibility:** 100% synthetic Indian GST invoices (zero real Aadhaar/PAN/bank/medical records) + CC-BY-4.0 public benchmarks. One CLI command (`python -m eval.run_eval`) reproduces every table and plot.
+**Evaluation (Real `bharatgenai/Patram1.5-7B (4bit-nf4)` Run on Free Colab T4):**
+- **Synthetic GST Stress Suite (21 docs: 3 × 7 categories — clean, blur, skew, photocopy, handwritten, missing_total, injected):** Selective Accuracy **100.0%** (0 silent errors) vs. raw baseline **76.19%** (5 silent errors) at **52.38%** coverage (calibrated `τ=0.38`; reaches **76.19%** coverage at **100.0%** accuracy at `τ=0.60`); AURC **0.020** vs. **0.157**; Prompt Injection caught **3/3 (100%)** vs. **0/3** raw.
+- **Public CORD-v2 Receipts (15 val docs, CC-BY-4.0):** Selective Accuracy **80.0%** (1 silent error) in `full` and **100.0%** (0 silent errors) in `rules_agreement` vs. raw **60.0%** (6 silent errors); AURC **0.260** / **0.095** vs. **0.439**. Root-caused the single silent error (`cord_val_0009`) to IDR `.` thousands-separator parsing (`20.000` read as `20.0`).
+- **Safe Data & Reproducibility:** 100% synthetic Indian GST invoices (zero real Aadhaar/PAN/bank/medical records) + CC-BY-4.0 public benchmarks. One CLI command (`python -m eval.run_eval`) reproduces every table and plot. Full Colab T4 notebook: `notebooks/PatramGuard_Colab_T4_4bit.ipynb`.
 ```
 
 ### 4. Snapshots (JPG/JPEG/PNG, max 3MB each)

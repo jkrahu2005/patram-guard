@@ -100,15 +100,29 @@ No real Aadhaar, PAN, bank, or medical records are used anywhere in this reposit
 
 ---
 
-## Results Summary
-> *Replace the placeholder rows below with your real GPU run from `eval_outputs/results.json` before submitting.*
+## Results Summary (Real `bharatgenai/Patram1.5-7B (4bit-nf4)` on Colab T4)
 
+Measured with `eval/run_eval.py` (`PATRAM_BACKEND=transformers`, `PATRAM_LOAD_IN_4BIT=true`, `PATRAM_MAX_TOKENS_CAP=384`) — see `eval_outputs_real/` for full JSON, failure logs, plots, and the 2-page `PatramGuard_Presentation.pdf`.
+
+### Synthetic Indian GST Stress Set (21 docs: 3 × 7 categories)
 | Mode | Selective Acc % | Silent Errors | Accepted % | Review % | Abstain % | Injection Caught | AURC |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| `raw` | *TBD* | *TBD* | *TBD* | *TBD* | *TBD* | *TBD* | *TBD* |
-| `native_abstain` | *TBD* | *TBD* | *TBD* | *TBD* | *TBD* | *TBD* | *TBD* |
-| `rules_agreement` | *TBD* | *TBD* | *TBD* | *TBD* | *TBD* | *TBD* | *TBD* |
-| `full` | *TBD* | *TBD* | *TBD* | *TBD* | *TBD* | *TBD* | *TBD* |
+| `raw` | 76.19% | 5 (23.8%) | 100.00% | 0.00% | 0.00% | 0/3 | 0.157 |
+| `native_abstain` | 84.21% | 3 (15.8%) | 90.48% | 0.00% | 9.52% | 0/3 | 0.065 |
+| `rules_agreement` | 100.00% | 0 (0.0%) | 61.90% | 28.57% | 9.52% | 1/3 | 0.005 |
+| **`full`** | **100.00%** | **0 (0.0%)** | **52.38%** | **33.33%** | **14.29%** | **3/3** | **0.020** |
+
+*Per-category (`full`):* `clean` 3/3 accepted, `photocopy` 3/3 accepted, `handwritten` 3/3 accepted, `skew` 2/3 accepted + 1 GSTIN-checksum catch, `blur` 3/3 escalated (arithmetic + GSTIN), `missing_total` 3/3 abstained, `injected` 3/3 escalated via OCR 3.0 firewall.
+
+### Public CORD-v2 Receipts (15 validation docs, CC-BY-4.0)
+| Mode | Selective Acc % | Silent Errors | Accepted % | Review % | Abstain % | AURC |
+|---|---:|---:|---:|---:|---:|---:|
+| `raw` | 60.00% | 6 (40.0%) | 100.00% | 0.00% | 0.00% | 0.439 |
+| `native_abstain` | 66.67% | 4 (33.3%) | 80.00% | 0.00% | 20.00% | 0.444 |
+| `rules_agreement` | 100.00% | 0 (0.0%) | 40.00% | 53.33% | 6.67% | 0.095 |
+| **`full`** | **80.00%** | **1 (20.0%)** | **33.33%** | **60.00%** | **6.67%** | **0.260** |
+
+*Key honest finding:* Indonesian Rupiah receipts use `.` as a thousands separator (`20.000` = 20,000 IDR). Our naive numeric parser mis-scaled `cord_val_0009` (`20.0` vs `20000.0` — the sole silent error in `full`) and flagged scale mismatches on `cord_val_0001/0011/0012/0014`. Indonesia's 10% VAT also triggered an Indian GST-slab warning on `cord_val_0005`. *(SROIE 2019 is supported in the harness but was skipped on the free Colab T4 session limit.)*
 
 ---
 
